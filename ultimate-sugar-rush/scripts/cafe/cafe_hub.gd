@@ -241,7 +241,14 @@ func _process(delta: float) -> void:
 		collect.position = world.camera.unproject_position(world.batch_icons[i].global_position) - collect.size * 0.5
 	if not is_instance_valid(portrait): return
 	portrait_time += delta
-	var head: Node3D = portrait.get_node("Head")
+	var head := portrait.get_node_or_null("Head") as Node3D
+	# Imported skinned characters animate through their skeleton. The old portrait
+	# blink only applies to the procedural placeholder's separate eye nodes.
+	if head == null:
+		if sale_time>0:
+			sale_time -= delta
+			if sale_time<=0: sale_notice.text = "Customers buy your stocked treats. Bake more in Quests."
+		return
 	# Portrait pose and closed smile are fixed; only eyelids animate.
 	head.rotation = Vector3.ZERO
 	var blink := 0.08 if fmod(portrait_time,4.2) < 0.14 else 1.0

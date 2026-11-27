@@ -106,7 +106,8 @@ func stage_played_today(region_index: int, index: int) -> bool:
 	return str(SaveSystem.get_value("cafe_daily_clears",key,"")) == Time.get_date_string_from_system()
 
 func can_enter_stage(region_index: int, index: int) -> bool:
-	return index >= 0 and index < 8 and stage_unlocked_for(region_index,index)
+	var stage_count := 11 if region_index==0 else 8
+	return index >= 0 and index < stage_count and stage_unlocked_for(region_index,index)
 
 func claim_daily_entry(region_index: int, index: int) -> bool:
 	# Entering or abandoning a board does not consume its daily clear.
@@ -139,6 +140,7 @@ func open_stage(index: int) -> void:
 	SceneRouter.go_to_scene(scene)
 
 func board_scene_for_stage(index: int, region_index: int = region) -> String:
+	if region_index==0 and index>=8: return "res://scenes/match3/challenge_match.tscn"
 	var merge_board_count := 4 if region_index in [1,2] else 5
 	return "res://scenes/merge/regional_merge_game.tscn" if index < merge_board_count else "res://scenes/match3/challenge_match.tscn"
 

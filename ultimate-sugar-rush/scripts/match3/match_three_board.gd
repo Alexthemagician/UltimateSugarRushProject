@@ -4,6 +4,7 @@ extends Control
 signal objective_changed(kind: int, amount: int)
 signal large_match_created(position: Vector2i)
 signal move_finished
+signal sugar_changed(amount: int)
 
 enum Candy { RED, GREEN, GOLD, BLUE }
 enum Special { NONE, ROW, COLUMN, FLYER, BOMB, TARGET }
@@ -50,6 +51,10 @@ var shift_bottom_each_move := false
 var blocker_style := "cage"
 var objective_targets: Array[Control] = []
 var collection_starts: Dictionary = {}
+var frosted_sugar_cells: Dictionary = {}
+var sugar_overlays: Dictionary = {}
+var initial_frosted_sugar: Array[Vector2i] = []
+var sugar_enabled := false
 
 
 func _ready() -> void:
@@ -67,12 +72,18 @@ func configure(textures: Array[Texture2D], lock_positions: Array[Vector2i] = [],
 	shift_bottom_each_move = shift_bottom
 	reset_board()
 
+func configure_frosted_sugar(positions: Array[Vector2i]) -> void:
+	initial_frosted_sugar = positions.duplicate()
+	sugar_enabled = not initial_frosted_sugar.is_empty()
+
 
 func reset_board() -> void:
 	selected = Vector2i(-1, -1)
 	power_busy = false
 	candy_bag.clear()
 	_clear_lock_overlays()
+	_clear_sugar_overlays()
+	frosted_sugar_cells.clear()
 	locked_cells.clear()
 	cells.clear()
 	for y in ROWS:
@@ -88,6 +99,8 @@ func reset_board() -> void:
 		if pos.x >= 0 and pos.x < COLS and pos.y >= 0 and pos.y < ROWS:
 			locked_cells[pos] = true
 			_create_lock_overlay(pos)
+	for pos: Vector2i in initial_frosted_sugar:
+		_add_frosted_sugar(pos,false)
 	_refresh()
 	call_deferred("_verify_initial_board")
 
@@ -566,6 +579,7 @@ func _resolve_cascades(preferred: Vector2i) -> void:
 			# The candy transformed into a power-up still belongs to the match and
 			# must count toward its objective (four matched means four collected).
 			score_set[creation.pos] = true
+		_spread_frosted_sugar(clear_set,clear_set)
 		await _animate_chained_effects(clear_set)
 		await _animate_clear(clear_set)
 		await _damage_adjacent_locks(clear_set)
@@ -857,6 +871,7 @@ func _activate_special(pos: Vector2i, kind: int) -> void:
 	else:
 		_expand_triggered_specials(clear_set)
 	_remove_locked_from_clear(clear_set)
+	_spread_frosted_sugar(clear_set,clear_set)
 	await _play_power_effect_locked(special, pos, clear_set)
 	await _animate_chained_effects(clear_set, pos)
 	await _animate_clear(clear_set)
@@ -1189,6 +1204,73 @@ func _clear_lock_overlays() -> void:
 		if is_instance_valid(overlay):
 			overlay.queue_free()
 	lock_overlays.clear()
+
+func _clear_sugar_overlays() -> void:
+	for overlay: Control in sugar_overlays.values():
+		if is_instance_valid(overlay): overlay.queue_free()
+	sugar_overlays.clear()
+
+func _add_frosted_sugar(pos: Vector2i, animate := true) -> bool:
+	if pos.x<0 or pos.x>=COLS or pos.y<0 or pos.y>=ROWS or frosted_sugar_cells.has(pos): return false
+	frosted_sugar_cells[pos]=true
+	var panel:=Panel.new()
+	panel.position=buttons[pos.y*COLS+pos.x].position+Vector2(5,5)
+	panel.size=buttons[pos.y*COLS+pos.x].size-Vector2(10,10)
+	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE; panel.z_index=2
+	var sugar_style:=StyleBoxFlat.new()
+	sugar_style.bg_color=Color("fff4d6df"); sugar_style.border_color=Color("ffffffee"); sugar_style.set_border_width_all(4); sugar_style.set_corner_radius_all(16)
+	panel.add_theme_stylebox_override("panel",sugar_style)
+	var crystals:=Label.new(); crystals.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); crystals.text="✦ · ✧\n · ✦ ·"; crystals.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER; crystals.vertical_alignment=VERTICAL_ALIGNMENT_CENTER; crystals.add_theme_font_size_override("font_size",20); crystals.add_theme_color_override("font_color",Color("e8cba0cc")); crystals.mouse_filter=Control.MOUSE_FILTER_IGNORE; panel.add_child(crystals)
+	add_child(panel); move_child(panel,mini(buttons.size(),get_child_count()-1)); sugar_overlays[pos]=panel
+	if animate:
+		panel.pivot_offset=panel.size*0.5; panel.scale=Vector2(0.2,0.2); panel.modulate.a=0.2
+		var tween:=create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT); tween.tween_property(panel,"scale",Vector2.ONE,0.24); tween.tween_property(panel,"modulate:a",1.0,0.18)
+		_spawn_sugar_burst(panel.position+panel.size*0.5,Color("fff1b8"),10)
+	sugar_changed.emit(frosted_sugar_cells.size())
+	return true
+
+func _spread_frosted_sugar(clear_set: Dictionary, direct_match: Dictionary) -> void:
+	if not sugar_enabled or clear_set.is_empty(): return
+	var additions: Dictionary={}
+	var powered := false
+	for pos: Vector2i in direct_match:
+		if pos.x<0 or pos.x>=COLS or pos.y<0 or pos.y>=ROWS or cells[pos.y][pos.x]==null: continue
+		var special:=int(cells[pos.y][pos.x].special)
+		if special==Special.NONE: continue
+		powered=true
+		if special==Special.BOMB:
+			for y in range(maxi(0,pos.y-1),mini(ROWS,pos.y+2)):
+				for x in range(maxi(0,pos.x-1),mini(COLS,pos.x+2)): additions[Vector2i(x,y)]=true
+		elif special==Special.ROW:
+			for x in COLS: additions[Vector2i(x,pos.y)]=true
+		elif special==Special.COLUMN:
+			for y in ROWS: additions[Vector2i(pos.x,y)]=true
+		elif special==Special.FLYER:
+			var candidates:Array[Vector2i]=[]
+			for target: Vector2i in clear_set:
+				if target!=pos: candidates.append(target)
+			for index in mini(3,candidates.size()): additions[candidates[index]]=true
+		elif special==Special.TARGET:
+			for target: Vector2i in clear_set: additions[target]=true
+	if not powered:
+		for pos: Vector2i in direct_match:
+			for offset in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+				if frosted_sugar_cells.has(pos+offset): additions[pos]=true; break
+	for pos: Vector2i in additions: _add_frosted_sugar(pos,true)
+
+func frosted_sugar_count() -> int:
+	return frosted_sugar_cells.size()
+
+func frosted_sugar_positions() -> Array:
+	var result: Array=[]
+	for pos: Vector2i in frosted_sugar_cells: result.append([pos.x,pos.y])
+	return result
+
+func restore_frosted_sugar(saved_positions: Array) -> void:
+	if not sugar_enabled: return
+	_clear_sugar_overlays(); frosted_sugar_cells.clear()
+	for value: Variant in saved_positions:
+		if value is Array and value.size()>=2: _add_frosted_sugar(Vector2i(int(value[0]),int(value[1])),false)
 
 
 func _create_lock_overlay(pos: Vector2i) -> void:

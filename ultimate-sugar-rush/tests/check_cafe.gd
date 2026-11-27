@@ -68,7 +68,7 @@ func run() -> void:
 	check(hub.world.actors[0].node.position != actor_position,"Chef walk animation advances")
 	check(hub.icon_buttons.size()==7,"Seven illustrated menu controls include Items and consolidated Recipes")
 	for item in hub.icon_buttons:
-		var images := item.find_children("*","TextureRect",true,false)
+		var images: Array[Node] = item.find_children("*","TextureRect",true,false)
 		var image: TextureRect = images[0] as TextureRect if not images.is_empty() else null
 		check(is_instance_valid(image),"Illustrated menu control contains an image")
 		if not is_instance_valid(image): continue
@@ -81,16 +81,12 @@ func run() -> void:
 	check(hub.xp_bar.value==int(database.get_player_stats().xp)%200,"XP bar tracks existing wallet stats")
 	check(hub.world.has_node("Neighborhood"),"Surrounding neighborhood exists")
 	check(hub.world.has_node("OpenDoorway"),"Doorway frame exists")
-	var head: Node3D = hub.portrait.get_node("Head")
-	var head_before := head.rotation
+	var portrait_model := hub.portrait.get_node_or_null("CharacterModel") as Node3D
+	check(is_instance_valid(portrait_model),"Banner portrait uses the imported chef")
+	var portrait_before := portrait_model.transform
 	hub._process(0.5)
-	check(head.rotation==head_before,"Portrait head remains still")
-	hub.portrait_time = 4.19
-	hub._process(0.02)
-	check(head.get_node("EyeLeft").scale.y<0.1,"Portrait blinks")
-	hub.portrait_time = 5.0
-	hub._process(0.01)
-	check(head.get_node("EyeLeft").scale.y>0.09,"Portrait opens eyes again")
+	check(portrait_model.transform==portrait_before,"Imported banner portrait remains still")
+	check(not portrait_model.find_children("*","Skeleton3D",true,false).is_empty(),"Banner portrait preserves the chef rig")
 	hub.world.set_zoom(-100)
 	check(hub.world.camera.size==hub.world.MIN_ZOOM,"Near zoom limit")
 	hub.world.set_zoom(100)

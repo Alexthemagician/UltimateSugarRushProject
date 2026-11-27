@@ -31,6 +31,7 @@ const NAV_LOCAL_MIN := Vector2(-6.7,-6.2)
 const NAV_LOCAL_MAX := Vector2(6.7,6.2)
 const CUSTOMER_RADIUS := 0.30
 const CUSTOMER_EAT_SECONDS := 4.0
+const MC_GAME_SCENE := preload("res://assets/3d/characters/mc_game.glb")
 var pan_offset := Vector2.ZERO
 var camera_home := Vector3(12,13,16)
 var mouse_down := false
@@ -1315,6 +1316,9 @@ func _build_actors() -> void:
 
 func _make_actor(actor_name: String, outfit: Color, chef: bool, route: Array, phase: float) -> void:
 	for i in route.size(): route[i] *= ROOM_SPREAD
+	if chef:
+		_make_imported_chef(actor_name,route,phase)
+		return
 	var actor := Node3D.new()
 	actor.name = actor_name.replace(" ","")
 	add_child(actor)
@@ -1404,6 +1408,35 @@ func _make_actor(actor_name: String, outfit: Color, chef: bool, route: Array, ph
 		actors[-1].regular_id = actor_name.to_lower()
 		_begin_regular_visit(actors[-1])
 	_pose_legs(actors[-1])
+
+func _make_imported_chef(actor_name: String, route: Array, phase: float) -> void:
+	var actor := Node3D.new()
+	actor.name = actor_name.replace(" ","")
+	add_child(actor)
+	actor.position = route[0]
+	actor.scale = Vector3.ONE*1.12
+
+	var character := MC_GAME_SCENE.instantiate() as Node3D
+	character.name = "CharacterModel"
+	actor.add_child(character)
+	ImportedCharacterStyle.apply(character,0.82,false)
+
+	var skeletons := character.find_children("*","Skeleton3D",true,false)
+	var walk_animator := ProceduralWalkAnimator.new()
+	walk_animator.name = "ProceduralWalkAnimator"
+	character.add_child(walk_animator)
+	if not skeletons.is_empty():
+		walk_animator.setup(skeletons[0] as Skeleton3D)
+	walk_animator.set_walking(false)
+
+	# Keep the actor contract intact even though the chef does not carry customer
+	# purchases. This avoids special cases in save/visit and portrait duplication.
+	var treat := Node3D.new()
+	treat.name = "CarriedTreat"
+	actor.add_child(treat)
+	treat.visible = false
+
+	actors.append({"node":actor,"display_name":actor_name,"route":route,"target":1,"direction":1,"wait":phase,"limbs":[],"treat":treat,"phase":phase,"chef":true,"state":"enter","path_index":0,"cooldown":0.0,"base_y":actor.position.y,"sales":0,"walk_distance":0.0,"speed":0.0,"leg_segments":[],"nav_path":[],"nav_index":0,"nav_revision":-1,"seat_key":"","pending_purchase":{},"imported_character":true,"walk_animator":walk_animator})
 
 func _begin_regular_visit(actor: Dictionary) -> void:
 	if not actor.has("regular_id"): return
@@ -1597,6 +1630,8 @@ func _animate_actors(delta: float) -> void:
 			_animate_chef(actor,delta)
 		else:
 			_animate_customer(actor,delta)
+		if bool(actor.get("imported_character",false)):
+			continue
 		_pose_legs(actor)
 		var head: Node3D = actor.node.get_node("Head")
 		var blink := 0.08 if fmod(time+float(actor.phase),4.6)<0.13 else 1.0
@@ -1605,6 +1640,10 @@ func _animate_actors(delta: float) -> void:
 func _rest_actor(actor: Dictionary, delta: float) -> void:
 	actor.speed = move_toward(float(actor.speed),0,delta*3)
 	actor.node.position.y = float(actor.base_y)
+	if bool(actor.get("imported_character",false)):
+		var animator: ProceduralWalkAnimator = actor.get("walk_animator")
+		if is_instance_valid(animator): animator.set_walking(false)
+		return
 	for i in 4:
 		var limb: Node3D = actor.limbs[i]
 		limb.position.z = lerpf(limb.position.z,0,1-exp(-delta*12))
@@ -1638,6 +1677,10 @@ func _walk_actor(actor: Dictionary, destination: Vector3, delta: float) -> bool:
 	# One gait cycle travels two measured foot strokes, independent of frame/time rate.
 	var cycle := fmod(float(actor.walk_distance)/(STRIDE_LENGTH*2),1.0)
 	node.position = next
+	if bool(actor.get("imported_character",false)):
+		var animator: ProceduralWalkAnimator = actor.get("walk_animator")
+		if is_instance_valid(animator): animator.apply_normalized_phase(cycle)
+		return false
 	for i in 2:
 		var phase := fmod(cycle+i*0.5,1.0)
 		var foot_z: float
@@ -1992,6 +2035,7 @@ func _set_carried_product(treat: Node3D, index: int) -> void:
 			ball(Vector3(0,0.14,0),Vector3(0.09,0.12,0.09),ROSE,treat)
 
 func _pose_legs(actor: Dictionary) -> void:
+	if bool(actor.get("imported_character",false)): return
 	for i in 2:
 		var foot: Vector3 = actor.limbs[i].position+Vector3(0,-0.24,0.04)
 		var hip := Vector3((-1 if i==0 else 1)*0.105,0.32,0)

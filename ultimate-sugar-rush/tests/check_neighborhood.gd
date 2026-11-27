@@ -96,13 +96,15 @@ func run() -> void:
 	world._pose_legs(actor)
 	for pair in actor.leg_segments:
 		check(pair[0].scale.y<0.21 and pair[1].scale.y<0.21,"Connected knees preserve limb lengths")
-	check(is_equal_approx(world.actors[0].limbs[2].position.y,0.615),"Chef shoulders sit lower and level")
-	check(world.actors[0].limbs[2].position.y==world.actors[0].limbs[3].position.y,"Chef shoulder line is straight")
-	var head: Node3D = hub.portrait.get_node("Head")
-	var pose := head.transform
+	var chef: Dictionary = world.actors[0]
+	check(bool(chef.get("imported_character",false)),"Chef uses the imported character")
+	check(chef.node.has_node("CharacterModel"),"Chef model is present in the café")
+	check(not chef.node.find_children("*","Skeleton3D",true,false).is_empty(),"Chef model preserves its deform rig")
+	check(is_instance_valid(chef.get("walk_animator")),"Chef rig has a procedural walk controller")
+	var portrait_model := hub.portrait.get_node("CharacterModel") as Node3D
+	var pose := portrait_model.transform
 	hub._process(2.0)
-	check(head.transform==pose,"Portrait remains fixed")
-	check(head.get_node("Mouth").get_meta("closed_smile",false),"Pronounced smile is closed")
+	check(portrait_model.transform==pose,"Imported portrait remains fixed")
 	hub.queue_free()
 	await process_frame
 	print("NEIGHBORHOOD CHECKS: %d failures" % failures)

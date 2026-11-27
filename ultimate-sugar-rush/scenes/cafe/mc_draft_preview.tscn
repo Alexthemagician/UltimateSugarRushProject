@@ -1,0 +1,51 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/3d/characters/mc_draft.glb" id="1_model"]
+[ext_resource type="Script" path="res://scripts/cafe/mc_draft_preview.gd" id="2_script"]
+
+[sub_resource type="StandardMaterial3D" id="PlatformMaterial"]
+albedo_color = Color(0.922, 0.714, 0.753, 1)
+roughness = 0.62
+
+[sub_resource type="CylinderMesh" id="PlatformMesh"]
+material = SubResource("PlatformMaterial")
+top_radius = 1.05
+bottom_radius = 1.05
+height = 0.08
+
+[sub_resource type="Environment" id="PreviewEnvironment"]
+background_mode = 1
+background_color = Color(0.93, 0.865, 0.84, 1)
+ambient_light_source = 3
+ambient_light_color = Color(1, 0.91, 0.86, 1)
+ambient_light_energy = 0.28
+tonemap_mode = 2
+tonemap_exposure = 0.72
+
+[node name="MCDraftPreview" type="Node3D"]
+script = ExtResource("2_script")
+
+[node name="MCDraft" parent="." instance=ExtResource("1_model")]
+
+[node name="Platform" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.04, 0)
+mesh = SubResource("PlatformMesh")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("PreviewEnvironment")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-45, -28, 0)
+light_color = Color(1, 0.941, 0.847, 1)
+light_energy = 0.72
+shadow_enabled = true
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-20, 145, 0)
+light_color = Color(0.875, 0.843, 1, 1)
+light_energy = 0.18
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(0, 0.85, 3.35)
+fov = 27.0
+current = true

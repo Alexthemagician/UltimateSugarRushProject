@@ -13,3 +13,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+/tmp/
+/UltimateSugarRush_Blender/*.blend[0-9]*

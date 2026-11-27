@@ -14,6 +14,8 @@ extends Control
 @export var standby_name := ""
 @export var standby_texture: Texture2D
 @export var standby_requirement := 0
+@export var sugar_requirement := 0
+@export var initial_sugar: Array[Vector2i] = []
 
 @onready var board: MatchThreeBoard = %MatchThreeBoard
 @onready var labels: Array[Label] = [%RedObjective, %GreenObjective, %GoldObjective, %BlueObjective]
@@ -23,18 +25,26 @@ var completing := false
 var standby_progress := 0
 var standby_label: Label
 var standby_icon: TextureRect
+var sugar_progress := 0
+var sugar_label: Label
 
 
 func _ready() -> void:
 	preload("res://scripts/ui/landscape_layout.gd").apply(self)
 	moves_remaining = move_limit
+	if sugar_requirement>0: board.configure_frosted_sugar(initial_sugar)
 	board.configure(piece_textures, initial_locks, shift_bottom_row)
 	var saved := SaveSystem.get_section(save_section)
+	if sugar_requirement>0 and saved.get("sugar_cells",[]) is Array and not saved.get("sugar_cells",[]).is_empty(): board.restore_frosted_sugar(saved.sugar_cells)
 	for kind in 4:
 		progress[kind] = int(saved.get(str(kind), 0))
 	moves_remaining = int(saved.get("moves_remaining", move_limit))
 	board.objective_changed.connect(_on_objective_changed)
 	board.move_finished.connect(_on_move_finished)
+	if sugar_requirement>0:
+		_build_sugar_objective()
+		sugar_progress=maxi(int(saved.get("sugar",0)),board.frosted_sugar_count())
+		board.sugar_changed.connect(_on_sugar_changed)
 	%BackButton.pressed.connect(func() -> void: SceneRouter.go_to_scene("res://scenes/map/world_map.tscn"))
 	%ResetButton.pressed.connect(_reset)
 	var icons: Array[TextureRect] = [
@@ -85,6 +95,7 @@ func _update_labels() -> void:
 		labels[kind].text = "%s\n%d / %d" % [piece_names[kind], progress[kind], _target_for_kind(kind)]
 	if standby_label:
 		standby_label.text="%s\n%d / %d" % [standby_name,standby_progress,standby_requirement]
+	if sugar_label: sugar_label.text="FROSTED SUGAR\n%d / %d" % [sugar_progress,sugar_requirement]
 
 
 func _update_moves() -> void:
@@ -102,6 +113,9 @@ func _save() -> void:
 	for kind in 4:
 		values[str(kind)] = progress[kind]
 	if standby_requirement>0: values.standby=standby_progress
+	if sugar_requirement>0:
+		values.sugar=sugar_progress
+		values.sugar_cells=board.frosted_sugar_positions()
 	SaveSystem.set_section(save_section, values)
 
 
@@ -109,7 +123,7 @@ func _complete() -> bool:
 	for kind in progress.size():
 		if int(progress[kind]) < _target_for_kind(kind):
 			return false
-	return standby_requirement<=0 or standby_progress>=standby_requirement
+	return (standby_requirement<=0 or standby_progress>=standby_requirement) and (sugar_requirement<=0 or sugar_progress>=sugar_requirement)
 
 
 func _target_for_kind(kind: int) -> int:
@@ -133,9 +147,11 @@ func _complete_level() -> void:
 func _reset() -> void:
 	progress = [0, 0, 0, 0]
 	standby_progress = 0
+	sugar_progress = 0
 	moves_remaining = move_limit
-	_save()
 	board.reset_board()
+	if sugar_requirement>0: sugar_progress=board.frosted_sugar_count()
+	_save()
 	board.set_interaction_enabled(true)
 	completing = false
 	_update_labels()
@@ -155,6 +171,21 @@ func _build_standby_objective() -> void:
 	standby_icon=card.find_children("*","TextureRect",true,false)[0]
 	standby_icon.texture=standby_texture; standby_icon.custom_minimum_size=Vector2(58,58)
 	standby_label.add_theme_font_size_override("font_size",16)
+
+func _build_sugar_objective() -> void:
+	var container: Container=get_node("LandscapeLayout/RightObjectives")
+	container.add_theme_constant_override("separation",8)
+	var cards:=container.get_children()
+	for existing: Control in cards: existing.custom_minimum_size=Vector2(460,72)
+	var card: Control=cards[0].duplicate(); card.name="SugarObjective"; card.custom_minimum_size=Vector2(460,72); container.add_child(card)
+	sugar_label=card.find_children("*","Label",true,false)[0]; sugar_label.add_theme_font_size_override("font_size",16)
+	var icon_node:=card.find_children("*","TextureRect",true,false)[0] as TextureRect
+	icon_node.texture=load("res://assets/sugar/frosted_sugar.svg"); icon_node.custom_minimum_size=Vector2(58,58)
+
+func _on_sugar_changed(amount: int) -> void:
+	if completing: return
+	sugar_progress=mini(amount,sugar_requirement); _save(); _update_labels()
+	if _complete() and not completing: completing=true; await _complete_level()
 
 
 func _on_large_match_created(position: Vector2i) -> void:

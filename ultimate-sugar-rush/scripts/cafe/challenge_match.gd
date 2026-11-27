@@ -9,6 +9,9 @@ const PROFILES := [
 	{"name":"Moving market", "targets":[30,36,28,28], "moves":47, "shift":true, "locks":[Vector2i(0,2),Vector2i(2,2),Vector2i(5,2),Vector2i(7,2),Vector2i(1,5),Vector2i(3,5),Vector2i(4,5),Vector2i(6,5)]},
 	{"name":"Master recipe", "targets":[40,34,42,34], "moves":49, "shift":true, "locks":[Vector2i(0,1),Vector2i(2,1),Vector2i(5,1),Vector2i(7,1),Vector2i(1,3),Vector2i(3,3),Vector2i(4,3),Vector2i(6,3),Vector2i(0,6),Vector2i(2,6),Vector2i(5,6),Vector2i(7,6)]},
 	{"name":"Unlimited harvest", "targets":[95,95,95,95], "moves":55, "shift":true, "locks":[Vector2i(0,1),Vector2i(2,1),Vector2i(4,1),Vector2i(6,1),Vector2i(1,3),Vector2i(3,3),Vector2i(5,3),Vector2i(7,3),Vector2i(0,5),Vector2i(2,5),Vector2i(5,5),Vector2i(7,5)]},
+	{"name":"Dragon-fruit frosting", "targets":[28,30,30,32], "moves":48, "locks":[]},
+	{"name":"Lychee rose garden", "targets":[32,34,34,36], "moves":50, "locks":[]},
+	{"name":"Passion-fruit finale", "targets":[36,38,38,40], "moves":52, "locks":[]},
 ]
 
 func _ready() -> void:
@@ -17,7 +20,7 @@ func _ready() -> void:
 	var profile: Dictionary = PROFILES[clampi(stage,0,PROFILES.size()-1)]
 	objective_requirements.clear()
 	for requirement: int in profile.targets:
-		objective_requirements.append(requirement + (region-1)*4)
+		objective_requirements.append(requirement + maxi(0,region-1)*4)
 	target = objective_requirements.max()
 	move_limit = int(profile.moves)
 	save_section = "cafe_challenge_%d_%d" % [region,stage]
@@ -29,7 +32,10 @@ func _ready() -> void:
 	piece_textures.clear()
 	piece_names.clear()
 	standby_name=""; standby_texture=null; standby_requirement=0
-	if region == 1 and stage >= 4:
+	sugar_requirement=0; initial_sugar.clear()
+	if region == 0 and stage >= 8:
+		_configure_sugar_blossom_match(stage)
+	elif region == 1 and stage >= 4:
 		_configure_honeydew_match(stage)
 	elif region == 2 and stage >= 4:
 		_configure_cocoa_match(stage)
@@ -45,7 +51,7 @@ func _ready() -> void:
 		board.set_interaction_enabled(false)
 		_show_rule_tutorial.call_deferred(stage)
 	for connection in %BackButton.pressed.get_connections(): %BackButton.pressed.disconnect(connection.callable)
-	%BackButton.pressed.connect(func() -> void: SceneRouter.replace_scene("res://scenes/map/cafe_region.tscn"))
+	%BackButton.pressed.connect(func() -> void: SceneRouter.replace_scene(CafeProgress.map_scene_for_region()))
 	var header := get_node("LandscapeLayout/Header/Title") as Label
 	var profile_name: String = profile.name
 	if region==2 and stage>=4:
@@ -65,7 +71,38 @@ func _ready() -> void:
 			%StatusLabel.text="Clear the four frozen slushie orders before moves run out."
 			board_rules.text="TIP: Match beside the glacier to crack the ice and unlock the slushies."
 		elif region==2 and stage>=6: %StatusLabel.text="Make matches of 4 or more to create the special standby dessert."
+		elif region==0 and stage>=8:
+			%StatusLabel.text="Spread frosted sugar while collecting every featured sweet."
+			board_rules.text="TIP: Match beside frosted sugar to spread it. Power-ups frost every tile they strike."
 		else: %StatusLabel.text = "Clear the four ingredient orders. Each board has a different featured ingredient and layout."
+
+func _atlas_piece(path: String, index: int) -> AtlasTexture:
+	var result:=AtlasTexture.new(); result.atlas=load(path)
+	var tile:=Vector2(result.atlas.get_width()/2.0,result.atlas.get_height()/2.0)
+	result.region=Rect2(Vector2(index%2,index/2)*tile,tile); result.filter_clip=true
+	return result
+
+func _configure_sugar_blossom_match(stage_index: int) -> void:
+	var paths:={8:"res://assets/sugar/items/board9_dragon_fruit_atlas.png",9:"res://assets/sugar/items/board10_lychee_rose_atlas.png",10:"res://assets/sugar/items/board11_passionfruit_atlas.png"}
+	var names:={
+		8:["DRAGON FRUIT","DRAGON TARTLET","DRAGON MOCHI","DRAGON PARFAIT"],
+		9:["LYCHEE","LYCHEE ROSE JELLY","LYCHEE MACARON","LYCHEE SODA"],
+		10:["PASSION FRUIT","PASSION PAVLOVA","PASSION CREAM PUFF","CHIFFON PIE"]
+	}
+	for index in 4:
+		piece_textures.append(_atlas_piece(paths[stage_index],index)); piece_names.append(names[stage_index][index])
+	sugar_requirement=[24,34,44][stage_index-8]
+	var seed_sets: Array=[
+		[Vector2i(3,3),Vector2i(4,4)],
+		[Vector2i(1,1),Vector2i(6,1),Vector2i(3,5)],
+		[Vector2i(0,0),Vector2i(7,0),Vector2i(3,3),Vector2i(4,4)]
+	]
+	var seeds: Array[Vector2i]=[]; seeds.assign(seed_sets[stage_index-8])
+	initial_sugar.assign(seeds)
+	save_section="sugar_blossom_match_%d" % (stage_index+1)
+	completion_flag="level_%d_complete" % (stage_index+1)
+	unlock_flag="level_%d_unlocked" % (stage_index+2)
+	completion_message=["DRAGON-FRUIT DELIGHT!","LYCHEE ROSE GLOW!","PASSION-FRUIT PERFECTION!"][stage_index-8]
 
 func _ingredient_texture(ingredient_id: String) -> AtlasTexture:
 	var texture := AtlasTexture.new()
