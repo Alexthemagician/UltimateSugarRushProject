@@ -9,6 +9,7 @@ extends Node
 @export_range(0.0, 0.04, 0.001) var hip_bob := 0.012
 
 var _skeleton: Skeleton3D
+var carrying := false
 var _elapsed := 0.0
 var _bones: Dictionary = {}
 var _base_rotations: Dictionary = {}
@@ -63,6 +64,7 @@ func apply_normalized_phase(normalized_phase: float) -> void:
 	_set_forward_rotation("DEF-upper_arm.R", deg_to_rad(arm_swing_degrees) * stride)
 	_set_forward_rotation("DEF-forearm.L", deg_to_rad(4.0) * left_knee)
 	_set_forward_rotation("DEF-forearm.R", deg_to_rad(4.0) * right_knee)
+	_apply_carry_pose()
 
 	var hips := _bone_index("DEF-spine")
 	if hips >= 0:
@@ -76,6 +78,12 @@ func reset_pose() -> void:
 	for bone_index: int in _base_rotations:
 		_skeleton.set_bone_pose_rotation(bone_index, _base_rotations[bone_index])
 		_skeleton.set_bone_pose_position(bone_index, _base_positions[bone_index])
+	_apply_carry_pose()
+
+func _apply_carry_pose() -> void:
+	if carrying:
+		_set_forward_rotation("DEF-upper_arm.R", deg_to_rad(-30.0))
+		_set_forward_rotation("DEF-forearm.R", deg_to_rad(-38.0))
 
 func _cache_bones() -> void:
 	_bones.clear()

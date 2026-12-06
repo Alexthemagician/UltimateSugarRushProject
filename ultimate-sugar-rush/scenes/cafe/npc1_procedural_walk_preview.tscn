@@ -1,0 +1,7 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/cafe/mc_procedural_walk_preview.tscn" id="1_stage"]
+[ext_resource type="PackedScene" path="res://assets/3d/characters/npc1_chest_refined.glb" id="2_model"]
+
+[node name="NPC1ProceduralWalkPreview" instance=ExtResource("1_stage")]
+character_scene = ExtResource("2_model")

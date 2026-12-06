@@ -1,8 +1,7 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="PackedScene" path="res://assets/3d/characters/mc_game.glb" id="1_model"]
 [ext_resource type="Script" path="res://scripts/cafe/mc_procedural_walk_preview.gd" id="2_preview"]
-[ext_resource type="Script" path="res://scripts/cafe/procedural_walk_animator.gd" id="3_walk"]
 
 [sub_resource type="StandardMaterial3D" id="PlatformMaterial"]
 albedo_color = Color(0.922, 0.714, 0.753, 1)
@@ -25,12 +24,7 @@ tonemap_exposure = 0.72
 
 [node name="MCProceduralWalkPreview" type="Node3D"]
 script = ExtResource("2_preview")
-
-[node name="MCGame" parent="." instance=ExtResource("1_model")]
-rotation_degrees = Vector3(0, 28, 0)
-
-[node name="ProceduralWalkAnimator" type="Node" parent="MCGame"]
-script = ExtResource("3_walk")
+character_scene = ExtResource("1_model")
 
 [node name="Platform" type="MeshInstance3D" parent="."]
 position = Vector3(0, -0.04, 0)

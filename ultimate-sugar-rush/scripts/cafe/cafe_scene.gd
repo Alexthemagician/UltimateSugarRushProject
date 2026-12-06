@@ -32,6 +32,11 @@ const NAV_LOCAL_MAX := Vector2(6.7,6.2)
 const CUSTOMER_RADIUS := 0.30
 const CUSTOMER_EAT_SECONDS := 4.0
 const MC_GAME_SCENE := preload("res://assets/3d/characters/mc_game.glb")
+const NPC_GAME_SCENE := preload("res://assets/3d/characters/npc1_chest_refined.glb")
+const NPC_SEAT_POSE := preload("res://scripts/cafe/npc1_seat_pose.gd")
+const CHAIR_TOP := 0.585
+const CUSTOMER_SIT_SECONDS := 0.95
+const CUSTOMER_RISE_SECONDS := 0.85
 var pan_offset := Vector2.ZERO
 var camera_home := Vector3(12,13,16)
 var mouse_down := false
@@ -774,7 +779,7 @@ func _table(p: Vector3, chair_count := 2) -> void:
 	if chair_count>=4: chair_positions.append_array([Vector3(-0.87,0,0),Vector3(0.87,0,0)])
 	for chair_position in chair_positions:
 		seat_offsets.append(chair_position+Vector3(0,0.14,0))
-		cylinder(p+chair_position+Vector3(0,0.52,0),0.3,0.13,MINT)
+		cylinder(p+chair_position+Vector3(0,CHAIR_TOP-0.065,0),0.3,0.13,MINT)
 		for x in [-0.19,0.19]:
 			for dz in [-0.15,0.15]: rod(p+chair_position+Vector3(x,0.1,dz),p+chair_position+Vector3(x,0.47,dz),0.028,GOLD)
 	var furniture := Node3D.new()
@@ -1316,8 +1321,8 @@ func _build_actors() -> void:
 
 func _make_actor(actor_name: String, outfit: Color, chef: bool, route: Array, phase: float) -> void:
 	for i in route.size(): route[i] *= ROOM_SPREAD
-	if chef:
-		_make_imported_chef(actor_name,route,phase)
+	if chef or not CafeLife.REGULARS.has(actor_name.to_lower()):
+		_make_imported_actor(actor_name,chef,route,phase)
 		return
 	var actor := Node3D.new()
 	actor.name = actor_name.replace(" ","")
@@ -1409,14 +1414,15 @@ func _make_actor(actor_name: String, outfit: Color, chef: bool, route: Array, ph
 		_begin_regular_visit(actors[-1])
 	_pose_legs(actors[-1])
 
-func _make_imported_chef(actor_name: String, route: Array, phase: float) -> void:
+func _make_imported_actor(actor_name: String, chef: bool, route: Array, phase: float) -> void:
 	var actor := Node3D.new()
 	actor.name = actor_name.replace(" ","")
 	add_child(actor)
-	actor.position = route[0]
-	actor.scale = Vector3.ONE*1.12
+	actor.position = route[0] if chef else Vector3(-6.1,-0.63,-3.5-(phase-2)*2.5)*ROOM_SPREAD
+	actor.scale = Vector3.ONE*1.12 if chef else Vector3.ONE
 
-	var character := MC_GAME_SCENE.instantiate() as Node3D
+	var model_scene := MC_GAME_SCENE if chef else NPC_GAME_SCENE
+	var character := model_scene.instantiate() as Node3D
 	character.name = "CharacterModel"
 	actor.add_child(character)
 	ImportedCharacterStyle.apply(character,0.82,false)
@@ -1429,14 +1435,18 @@ func _make_imported_chef(actor_name: String, route: Array, phase: float) -> void
 		walk_animator.setup(skeletons[0] as Skeleton3D)
 	walk_animator.set_walking(false)
 
-	# Keep the actor contract intact even though the chef does not carry customer
-	# purchases. This avoids special cases in save/visit and portrait duplication.
 	var treat := Node3D.new()
 	treat.name = "CarriedTreat"
 	actor.add_child(treat)
+	treat.scale = Vector3.ONE*0.65
 	treat.visible = false
 
-	actors.append({"node":actor,"display_name":actor_name,"route":route,"target":1,"direction":1,"wait":phase,"limbs":[],"treat":treat,"phase":phase,"chef":true,"state":"enter","path_index":0,"cooldown":0.0,"base_y":actor.position.y,"sales":0,"walk_distance":0.0,"speed":0.0,"leg_segments":[],"nav_path":[],"nav_index":0,"nav_revision":-1,"seat_key":"","pending_purchase":{},"imported_character":true,"walk_animator":walk_animator})
+	var entry := {"node":actor,"display_name":actor_name,"route":route,"target":1,"direction":1,"wait":phase,"limbs":[],"treat":treat,"phase":phase,"chef":chef,"state":"enter","path_index":0,"cooldown":0.0,"base_y":actor.position.y,"sales":0,"walk_distance":0.0,"speed":0.0,"leg_segments":[],"nav_path":[],"nav_index":0,"nav_revision":-1,"seat_key":"","pending_purchase":{},"imported_character":true,"walk_animator":walk_animator}
+	if not chef:
+		var seat_pose := NPC_SEAT_POSE.new()
+		seat_pose.setup(character)
+		entry.seat_pose = seat_pose
+	actors.append(entry)
 
 func _begin_regular_visit(actor: Dictionary) -> void:
 	if not actor.has("regular_id"): return
@@ -1631,6 +1641,9 @@ func _animate_actors(delta: float) -> void:
 		else:
 			_animate_customer(actor,delta)
 		if bool(actor.get("imported_character",false)):
+			if actor.has("seat_pose") and actor.treat.visible:
+				var actor_node: Node3D = actor.node
+				actor.treat.position = actor_node.to_local(actor.seat_pose.hand_world_position()) + Vector3(0,0.035,0.045)
 			continue
 		_pose_legs(actor)
 		var head: Node3D = actor.node.get_node("Head")
@@ -1642,7 +1655,9 @@ func _rest_actor(actor: Dictionary, delta: float) -> void:
 	actor.node.position.y = float(actor.base_y)
 	if bool(actor.get("imported_character",false)):
 		var animator: ProceduralWalkAnimator = actor.get("walk_animator")
-		if is_instance_valid(animator): animator.set_walking(false)
+		if is_instance_valid(animator):
+			animator.carrying = actor.treat.visible
+			animator.set_walking(false)
 		return
 	for i in 4:
 		var limb: Node3D = actor.limbs[i]
@@ -1679,7 +1694,9 @@ func _walk_actor(actor: Dictionary, destination: Vector3, delta: float) -> bool:
 	node.position = next
 	if bool(actor.get("imported_character",false)):
 		var animator: ProceduralWalkAnimator = actor.get("walk_animator")
-		if is_instance_valid(animator): animator.apply_normalized_phase(cycle)
+		if is_instance_valid(animator):
+			animator.carrying = actor.treat.visible
+			animator.apply_normalized_phase(cycle)
 		return false
 	for i in 2:
 		var phase := fmod(cycle+i*0.5,1.0)
@@ -1794,14 +1811,22 @@ func _animate_customer(actor: Dictionary, delta: float) -> void:
 	if actor.state == "eat":
 		actor.wait = float(actor.wait)+delta
 		actor.node.rotation.y = lerp_angle(actor.node.rotation.y,float(actor.seat_facing),minf(1,delta*8))
-		_rest_actor(actor,delta)
+		if actor.has("seat_pose"):
+			_pose_customer_seated(actor,smoothstep(0.0,CUSTOMER_SIT_SECONDS,float(actor.wait)))
+		else:
+			_rest_actor(actor,delta)
 		if float(actor.wait)>=CUSTOMER_EAT_SECONDS:
 			_complete_actor_purchase(actor)
 			actor.seat_key = ""
 			actor.state = "leave_seat"
+			actor.wait = 0.0
 			_reset_actor_navigation(actor)
 		return
 	if actor.state == "leave_seat":
+		if actor.has("seat_pose") and float(actor.wait)<CUSTOMER_RISE_SECONDS:
+			actor.wait = minf(float(actor.wait)+delta,CUSTOMER_RISE_SECONDS)
+			_pose_customer_seated(actor,1.0-smoothstep(0.0,CUSTOMER_RISE_SECONDS,float(actor.wait)))
+			return
 		var seat_table: Node3D = actor.get("seat_table")
 		if _walk_customer_to(actor,actor.seat_exit_position,seat_table,delta):
 			actor.state = "exit"
@@ -1810,7 +1835,10 @@ func _animate_customer(actor: Dictionary, delta: float) -> void:
 		return
 	if actor.state == "pickup":
 		actor.wait = float(actor.wait)+delta
-		actor.limbs[3].rotation.x = lerpf(actor.limbs[3].rotation.x,-1.1,minf(1,delta*5))
+		if actor.has("seat_pose"):
+			_rest_actor(actor,delta)
+		else:
+			actor.limbs[3].rotation.x = lerpf(actor.limbs[3].rotation.x,-1.1,minf(1,delta*5))
 		if float(actor.wait)>1.2:
 			_complete_actor_purchase(actor)
 			actor.state = "exit"
@@ -1840,6 +1868,15 @@ func _animate_customer(actor: Dictionary, delta: float) -> void:
 				actor.travel_path = []
 				actor.state = "away"
 				actor.cooldown = 5.0+float(actor.phase)
+
+func _pose_customer_seated(actor: Dictionary, amount: float) -> void:
+	# The café stools sit higher than the preview chair, so the feet hang below the seat.
+	var table: Node3D = actor.get("seat_table")
+	var seat_lift := CHAIR_TOP-0.14-0.22
+	if is_instance_valid(table):
+		var seat: Vector3 = actor.seat_position
+		seat_lift = (table.to_global(Vector3(0,CHAIR_TOP,0)).y-seat.y)/actor.node.scale.y-0.22
+	actor.seat_pose.apply_pose(amount,Vector3(0,seat_lift-0.24,-0.035),Vector3(0,seat_lift,0.175))
 
 func _build_neighborhood() -> void:
 	var neighborhood := Node3D.new()

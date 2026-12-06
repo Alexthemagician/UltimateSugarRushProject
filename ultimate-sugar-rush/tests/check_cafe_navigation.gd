@@ -17,6 +17,12 @@ func run() -> void:
 	world.set_process(false)
 	var ordinary: Array = world.actors.filter(func(actor: Dictionary) -> bool: return not actor.chef and not actor.has("regular_id"))
 	check(ordinary.size()>=2,"Café includes ordinary customers as well as regulars")
+	for actor: Dictionary in ordinary:
+		check(actor.node.get_node_or_null("CharacterModel") != null and actor.has("seat_pose"),"Ordinary customer uses the rigged NPC1 model")
+	var regulars: Array = world.actors.filter(func(actor: Dictionary) -> bool: return actor.has("regular_id"))
+	check(regulars.size()==3,"The three VIP customers are present")
+	for actor: Dictionary in regulars:
+		check(actor.node.has_node("Head") and not actor.has("seat_pose"),"VIP customer keeps their existing model")
 	var table: Node3D = world.get_node("CafeTable")
 	check(int(table.get_meta("seat_count",0))==2,"Table capacity is derived from its two chairs")
 	check((table.get_meta("seat_offsets",[]) as Array).size()==2,"Each chair supplies one reservable seat")
@@ -59,10 +65,17 @@ func run() -> void:
 	check(int(database.get_player_stats().coins)==dining_coins_before,"Dining customer has not paid before finishing the meal")
 	var second_seat: Dictionary = world._available_customer_seat(ordinary[1])
 	check(not second_seat.is_empty() and str(second_seat.key)!=str(diner.seat_key),"A second chair remains independently available")
-	for frame in int((world.CUSTOMER_EAT_SECONDS+0.5)*60): world._animate_customer(diner,1.0/60.0)
+	var diner_model: Node3D = diner.node.get_node("CharacterModel")
+	for frame in 60: world._animate_customer(diner,1.0/60.0)
+	check(diner_model.position.y<0.0,"NPC1 lowers into the seated pose")
+	for frame in int((world.CUSTOMER_EAT_SECONDS-0.95)*60): world._animate_customer(diner,1.0/60.0)
 	check(diner.state in ["leave_seat","exit"],"Customer leaves the chair after eating for the configured duration")
 	check(str(diner.seat_key).is_empty(),"Leaving customer releases the chair")
 	check(int(database.get_player_stats().coins)>dining_coins_before,"Dining customer pays after finishing the meal")
+	var chair_position: Vector3 = diner.node.position
+	for frame in 60: world._animate_customer(diner,1.0/60.0)
+	check(diner_model.position.is_zero_approx(),"NPC1 rises before walking away")
+	check(diner.node.position.distance_to(chair_position)<0.1,"NPC1 stands in place during the rise")
 	# Lulu's alternating visit branch pays and leaves without occupying a seat.
 	var takeaway: Dictionary = ordinary[1]
 	takeaway.state = "shop"
